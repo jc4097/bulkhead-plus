@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "bulkhead-plus@jc4097.github": {
+      "updates": [
+        {
+          "version": "1.0.9.1",
+          "update_link": "https://github.com/jc4097/bulkhead-plus/releases/download/v1.0.9.1/bulkhead_plus-1.0.9.1.xpi",
+          "update_hash": "sha256:1638ffc02cbe153e5924b09cb89cc040c4ced3558e9e0f4c5b6ebb3ebe2deb4b",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "142.0"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
