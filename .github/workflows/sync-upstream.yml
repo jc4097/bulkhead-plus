@@ -1,0 +1,248 @@
+name: Sync upstream
+
+# Bereitet ein Upstream-Update NUR als Pull Request vor. Signiert wird nichts,
+# main wird nie angefasst. Dieser Workflow hat keinen Zugriff auf die
+# Signing-Secrets (Environment "amo" gehoert ausschliesslich release.yml).
+#
+# Hinweis: PRs, die mit dem GITHUB_TOKEN erstellt werden, loesen KEINE weiteren
+# Workflows aus (ci.yml laeuft daher nicht fuer diesen PR). Tests und Build
+# laufen deshalb hier, bevor der PR ueberhaupt angelegt wird.
+#
+# Drei getrennte Jobs, jeder auf einem frischen Runner:
+#   prepare  holt den neuen Upstream-Stand und fuehrt ihn in den Tests AUS.
+#            Dieser Job hat nur Leserechte. Was immer der fremde Code dort
+#            anstellt, er kann nichts ins Repository schreiben.
+#   pr       hat Schreibrechte, fuehrt aber keinen Upstream-Code aus: er holt
+#            denselben Tag noch einmal selbst und oeffnet den Pull Request.
+#   report   meldet einen Fehlschlag als Issue.
+# Ein Stand, den Mozilla noch nicht veroeffentlicht hat, wird weder getestet
+# (= ausgefuehrt) noch als PR vorgeschlagen; der naechste Lauf versucht es neu.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional: bestimmter Upstream-Tag (vX.Y.Z), sonst der neueste'
+        required: false
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  TAG_RE: '^v[0-9]+\.[0-9]+\.[0-9]+$'
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      changed: ${{ steps.sync.outputs.changed }}
+      tag: ${{ steps.sync.outputs.tag }}
+      commit: ${{ steps.sync.outputs.commit }}
+      target_tag: ${{ steps.sync.outputs.target_tag }}
+      skip: ${{ steps.guard.outputs.skip }}
+      amo: ${{ steps.verify.outputs.status }}
+      o_sync: ${{ steps.sync.outcome }}
+      o_guard: ${{ steps.guard.outcome }}
+      o_verify: ${{ steps.verify.outcome }}
+      o_tests: ${{ steps.tests.outcome }}
+      o_build: ${{ steps.build.outcome }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Sync upstream/ (lokal im Runner, nichts wird committet)
+        id: sync
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "${INPUT_TAG:-}" ]; then
+            if ! [[ "$INPUT_TAG" =~ $TAG_RE ]]; then
+              echo "::error::Ungueltiger Tag-Input (erwartet vX.Y.Z)"; exit 1
+            fi
+            args=(--tag "$INPUT_TAG")
+          fi
+          node tools/sync-upstream.mjs "${args[@]}"
+
+      - name: Guard (Branch / offener PR vorhanden?)
+        id: guard
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.sync.outputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ $TAG_RE ]] || { echo "::error::Ungueltiger Tag"; exit 1; }
+          skip=false
+          if git ls-remote --exit-code --heads origin "refs/heads/sync/$TAG" >/dev/null 2>&1; then
+            echo "Branch sync/$TAG existiert bereits - nichts zu tun."; skip=true
+          fi
+          if [ -n "$(gh pr list --state open --head "sync/$TAG" --json number --jq '.[].number')" ]; then
+            echo "Offener PR fuer sync/$TAG existiert bereits - nichts zu tun."; skip=true
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+      # Nur ein Stand, der byte-identisch mit der bei Mozilla veroeffentlichten
+      # Version ist, wird danach ausgefuehrt. "Noch nicht gelistet" beendet den
+      # Lauf ohne Fehler und ohne PR.
+      - name: Verify upstream/ gegen AMO
+        id: verify
+        if: steps.sync.outputs.changed == 'true' && steps.guard.outputs.skip != 'true'
+        run: |
+          set +e
+          node tools/verify-amo.mjs
+          rc=$?
+          set -e
+          case "$rc" in
+            0) echo "status=verified" >> "$GITHUB_OUTPUT" ;;
+            2) echo "status=pending" >> "$GITHUB_OUTPUT"
+               echo "::notice::Version bei AMO noch nicht gelistet - kein Test, kein PR. Der naechste Lauf versucht es erneut." ;;
+            *) echo "status=mismatch" >> "$GITHUB_OUTPUT"; exit 1 ;;
+          esac
+
+      - name: Tests
+        id: tests
+        if: steps.verify.outputs.status == 'verified'
+        run: npm test
+
+      # Schlaegt fehl, wenn ein Einfuegeanker oder eine umhuellte Funktion
+      # nicht mehr existiert (= Konflikt mit dem neuen Upstream).
+      - name: Build (apply-fork)
+        id: build
+        if: steps.verify.outputs.status == 'verified'
+        run: node tools/apply-fork.mjs
+
+  pr:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true' && needs.prepare.outputs.skip != 'true' && needs.prepare.outputs.amo == 'verified'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      # Nichts aus dem prepare-Job wird uebernommen ausser dem Tag-Namen und
+      # der Commit-ID, beide streng geprueft. Der Stand wird hier neu geholt
+      # (nur git, kein Upstream-Code laeuft) und muss dieselbe Commit-ID haben.
+      - name: Upstream-Stand neu holen
+        id: sync
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          WANT_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ $TAG_RE ]] || { echo "::error::Ungueltiger Tag"; exit 1; }
+          [[ "$WANT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Ungueltiger Commit"; exit 1; }
+          node tools/sync-upstream.mjs --tag "$TAG"
+
+      - name: Branch, Commit, Push, Pull Request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.sync.outputs.tag }}
+          OLD_TAG: ${{ steps.sync.outputs.old_tag }}
+          COMMIT: ${{ steps.sync.outputs.commit }}
+          WANT_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ $TAG_RE && "$OLD_TAG" =~ $TAG_RE ]] || { echo "::error::Ungueltiger Tag"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Ungueltiger Commit"; exit 1; }
+          [ "$COMMIT" = "$WANT_COMMIT" ] || { echo "::error::Der Tag zeigt auf einen anderen Commit als im geprueften Lauf"; exit 1; }
+          repo_url=$(jq -r .repo UPSTREAM.json)
+          fork_version=$(node tools/apply-fork.mjs --print-version)
+
+          cat > "$RUNNER_TEMP/pr-body.md" <<BODY
+          ## Upstream-Update $OLD_TAG -> $TAG
+
+          - Upstream-Commit: \`$COMMIT\`
+          - Diff: $repo_url/compare/$OLD_TAG...$TAG
+          - Neue Fork-Version: **$fork_version**
+
+          ### AMO-Verifikation
+          **Verifiziert**: upstream/ ist byte-identisch mit der bei AMO veroeffentlichten Version (META-INF ausgenommen, manifest.json als JSON verglichen).
+
+          ### Tests und Build
+          \`npm test\` und \`node tools/apply-fork.mjs\` sind fuer diesen Commit erfolgreich gelaufen (in einem eigenen Job ohne Schreibrechte; PRs mit GITHUB_TOKEN loesen ci.yml nicht aus).
+
+          ### Checkliste fuer den Reviewer
+          - [ ] Diff unter \`upstream/\` gelesen, besonders \`background.js\`, \`decide.js\`, \`manifest.json\` (Permissions!)
+          - [ ] Mir ist klar: **Merge loest Signierung und Release aus** (release.yml)
+          BODY
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "sync/$TAG"
+          git add -A -- upstream UPSTREAM.json fork/config.json
+          git commit -m "Update upstream Bulkhead to $TAG"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/sync/$TAG"
+          gh pr create --base main --head "sync/$TAG" \
+            --title "Update upstream Bulkhead to $TAG" \
+            --body-file "$RUNNER_TEMP/pr-body.md"
+
+  report:
+    needs: [prepare, pr]
+    if: always() && (needs.prepare.result == 'failure' || needs.pr.result == 'failure') && needs.prepare.outputs.target_tag != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Fehler melden (Issue)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.prepare.outputs.target_tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          O_SYNC: ${{ needs.prepare.outputs.o_sync }}
+          O_GUARD: ${{ needs.prepare.outputs.o_guard }}
+          O_VERIFY: ${{ needs.prepare.outputs.o_verify }}
+          O_TESTS: ${{ needs.prepare.outputs.o_tests }}
+          O_BUILD: ${{ needs.prepare.outputs.o_build }}
+          O_PR: ${{ needs.pr.result }}
+        run: |
+          set -uo pipefail
+          [[ "$TAG" =~ $TAG_RE ]] || exit 0
+          failing="unbekannt"
+          [ "$O_SYNC" = failure ] && failing="Sync (Klonen/Manifest-Pruefung)"
+          [ "$O_GUARD" = failure ] && failing="Guard"
+          [ "$O_VERIFY" = failure ] && failing="AMO-Verifikation (Abweichung zwischen upstream/ und der AMO-Version)"
+          [ "$O_TESTS" = failure ] && failing="npm test"
+          [ "$O_BUILD" = failure ] && failing="Build/apply-fork (Konflikt: Anker, umhuellte Funktion, neue Berechtigung oder neuer Manifest-Schluessel)"
+          [ "$O_PR" = failure ] && failing="Branch/Commit/PR"
+          title="Upstream sync failed: $TAG"
+          body="Fehlgeschlagener Schritt: **$failing**
+
+          Lauf: $RUN_URL
+
+          main wurde nicht veraendert. Lokal pruefen: \`node tools/sync-upstream.mjs --tag $TAG\`, Anker/Overlay in fork/ anpassen, \`npm test\`, dann per PR einspielen (siehe docs/AUTOMATION.md)."
+          num=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          if [ -n "$num" ]; then
+            gh issue comment "$num" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

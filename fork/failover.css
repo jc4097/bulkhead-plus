@@ -1,0 +1,14 @@
+.page { max-width: 780px; margin: 0 auto; padding: 20px 16px 40px; display: flex; flex-direction: column; gap: 14px; }
+#cards { display: flex; flex-direction: column; gap: 14px; }
+.fo-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fo-head h3 { font-size: 14px; }
+.fo-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.fo-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: var(--well); border-radius: var(--radius-s); }
+.fo-item.active { outline: 1px solid var(--accent); }
+.fo-pos { width: 1.6em; text-align: right; color: var(--muted); }
+.fo-add { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.fo-add input, .fo-add select { font: inherit; min-width: 0; }
+.fo-add select { flex: 1; }
+.fo-actions { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
+.card .banner { margin-top: 10px; }
+.ok-note { color: var(--ok); }

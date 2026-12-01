@@ -1,0 +1,13 @@
+Bulkhead Plus
+
+Bulkhead Plus is a modified version of Bulkhead
+(https://github.com/S4N-T0S/Bulkhead) by S4N-T0S, licensed under
+GPL-3.0-only.
+
+The modifications are the files under fork/ and the manifest and HTML
+changes applied by the build. The files under upstream/ are unmodified.
+
+Bulkhead Plus is not affiliated with or endorsed by the original author or
+by Mullvad VPN AB.
+
+2026-11

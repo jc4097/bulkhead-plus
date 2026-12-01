@@ -1,0 +1,16 @@
+[
+  { "file": "background.js", "pattern": "function route (d, note = true)", "why": "overlay wraps the router; its signature must still be (d, note)" },
+  { "file": "background.js", "pattern": "browser.proxy.onRequest.addListener(d => route(d),", "why": "the main router listener must call the global route() so the wrapper is reached" },
+  { "file": "background.js", "pattern": "=> route(d, false)", "why": "the tail-frame router listener must also call the global route()" },
+  { "file": "background.js", "pattern": "out = decide(state, {", "why": "the gate must call the global decide() so the wrapper is reached" },
+  { "file": "background.js", "pattern": "function markHealth (id, health, detail, exitIp)", "why": "overlay wraps markHealth to observe health changes" },
+  { "file": "background.js", "pattern": "function badgeTab (tab)", "why": "overlay wraps badgeTab to decorate the badge" },
+  { "file": "background.js", "pattern": "function serialize (fn)", "why": "the storage write queue the fork must use for containers writes" },
+  { "file": "background.js", "pattern": "async function probe (id)", "why": "the fork triggers upstream's own health check" },
+  { "file": "background.js", "pattern": "const state = {", "why": "the shared state object the fork reads" },
+  { "file": "background.js", "pattern": "const names = new Map()", "why": "container names used in notifications" },
+  { "file": "background.js", "pattern": "if (changes.containers || changes.strict || changes.allowLocal) hydrateWithRetry()", "why": "upstream re-hydrates and re-probes when storage containers change (failover relies on it)" },
+  { "file": "decide.js", "pattern": "Object.assign(root, api)", "why": "decide() must be a plain global property so the overlay can replace it" },
+  { "file": "decide.js", "pattern": "PROXY_DOWN: 'proxy-down'", "why": "the gate reason the bypass is allowed to override" },
+  { "file": "decide.js", "pattern": "NOT_VERIFIED: 'proxy-unverified'", "why": "the gate reason the bypass is allowed to override" }
+]

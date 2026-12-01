@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Bulkhead Plus – Ausweich-Proxys</title>
+<link rel="stylesheet" href="../ui/base.css">
+<link rel="stylesheet" href="failover.css">
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Bulkhead Plus – Ausweich-Proxys</h1>
+    <div class="sub">Pro Container eine Liste von Mullvad-Servern, die bei einem Ausfall der Reihe nach übernehmen</div>
+  </header>
+  <section class="card" id="intro">
+    <p>Die Reihenfolge zählt: Eintrag 1 ist der Hauptproxy, die weiteren kommen der Reihe nach dran.</p>
+    <p>Nach etwa 15 Sekunden Ausfall wechselt Bulkhead Plus automatisch, nur zwischen den gelisteten Mullvad-Servern und nie auf eine direkte Verbindung.</p>
+    <p>Jeder Wechsel ändert die Ausgangs-IP, du bekommst eine Benachrichtigung.</p>
+    <p>Läuft ein Ausweich-Proxy, bleibt der Container dort; zurück geht es im Popup mit „Zurück zum ersten“. Antwortet kein Eintrag der Liste, kehrt Bulkhead Plus zu Eintrag 1 zurück und versucht es nach einigen Minuten erneut.</p>
+  </section>
+  <div id="disabled" class="banner danger" hidden></div>
+  <div id="cards"></div>
+</div>
+<script src="client.js"></script>
+<script src="failover-page.js"></script>
+</body>
+</html>

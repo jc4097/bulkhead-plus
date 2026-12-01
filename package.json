@@ -1,0 +1,15 @@
+{
+  "name": "bulkhead-plus",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test \"test/fork/**/*.test.js\"",
+    "build": "node tools/apply-fork.mjs",
+    "lint:ext": "web-ext lint --self-hosted --source-dir build",
+    "package": "web-ext build --source-dir build --artifacts-dir dist --overwrite-dest"
+  },
+  "devDependencies": {
+    "web-ext": "^10.8.0"
+  }
+}

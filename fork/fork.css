@@ -1,0 +1,58 @@
+/* Bulkhead Plus. Scoped to .fork-bypass, #fork-panel and .fork-* names. */
+
+.fork-bypass { margin-top: 18px; }
+.fork-bypass:empty { display: none; }
+.fork-bypass .fork-title,
+#fork-panel .fork-title { margin: 0 0 6px; font-size: 14px; font-weight: 700; }
+.fork-bypass .fork-text { margin: 0 0 10px; line-height: 1.45; }
+.fork-bypass .fork-row,
+#fork-panel .fork-row { margin: 8px 0; gap: 8px; }
+.fork-bypass .fork-confirm,
+#fork-panel .fork-confirm { margin-top: 8px; }
+.fork-bypass .fork-confirm .fork-text,
+#fork-panel .fork-confirm .fork-text { margin: 0 0 8px; font-weight: 600; }
+.fork-bypass .fork-error,
+#fork-panel .fork-error { color: var(--bad); margin: 6px 0 0; }
+.fork-bypass select,
+#fork-panel select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  padding: 5px 8px;
+}
+.fork-bypass select:disabled,
+#fork-panel select:disabled { opacity: 0.55; }
+
+/* active bypass: unmistakable */
+.fork-bypass .fork-active,
+#fork-panel .fork-active {
+  background: var(--bad);
+  color: #fff;
+  border-color: var(--bad);
+  font-weight: 700;
+  margin: 6px 0;
+}
+.fork-bypass .fork-active { margin: 0 0 8px; padding: 10px 12px; }
+#fork-panel .fork-active button { font-weight: 600; flex: none; }
+.fork-countdown { font-variant-numeric: tabular-nums; }
+
+#fork-panel { padding: 0 12px; }
+#fork-panel:empty { display: none; }
+#fork-panel > div:empty { display: none; }
+#fork-panel .sub { margin: 6px 0; }
+#fork-panel .banner { margin: 6px 0; }
+#fork-panel .fork-bypass { margin-top: 8px; }
+#fork-panel .fork-link {
+  border: 0;
+  background: none;
+  padding: 2px 0;
+  font-size: 12px;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.fork-toggle { align-items: flex-start; gap: 10px; margin: 10px 0; cursor: pointer; }
+.fork-toggle input { margin-top: 3px; }

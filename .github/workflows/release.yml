@@ -1,0 +1,169 @@
+name: Release
+
+# Signiert (unlisted, AMO) und veroeffentlicht, sobald auf main eine Version
+# gemergt ist, fuer die es noch keinen Git-Tag gibt. Pushes ohne Versionssprung
+# tun nichts. Das Environment "amo" haelt die Signing-Secrets. PFLICHT bei der
+# Einrichtung (docs/AUTOMATION.md): dort unter Settings -> Environments -> amo
+# "Required reviewers" = Owner eintragen und "Deployment branches" auf main
+# beschraenken. Erst dann wartet jede Signierung auf einen Freigabe-Klick;
+# ohne diese Einstellung signiert der Job sofort.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'upstream/**'
+      - 'fork/**'
+      - 'UPSTREAM.json'
+      - 'tools/apply-fork.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.v.outputs.release }}
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Version bestimmen, Tag pruefen
+        id: v
+        run: |
+          set -euo pipefail
+          version=$(node tools/apply-fork.mjs --print-version)
+          [[ "$version" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || { echo "::error::Unerwartete Version: $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "Nicht main - kein Release."; echo "release=false" >> "$GITHUB_OUTPUT"
+          elif git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "Tag v$version existiert bereits - nichts zu tun."; echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Neue Version v$version - Release."; echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: amo
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: Secrets vorhanden?
+        env:
+          KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$SECRET" ]; then
+            echo "::error::AMO_JWT_ISSUER und/oder AMO_JWT_SECRET sind leer. Im Environment 'amo' als Secrets anlegen (docs/AUTOMATION.md)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Tests
+        run: npm test
+
+      - name: Build (Release-Modus, scheitert bei Platzhalter-Config)
+        run: node tools/apply-fork.mjs --release
+
+      # Eine Version, deren upstream/-Kopie nicht verifiziert ist (Exit 1 oder 2),
+      # wird nie signiert.
+      - name: Upstream gegen AMO verifizieren
+        run: node tools/verify-amo.mjs
+
+      - name: Install web-ext
+        run: |
+          # Im Job mit den Signing-Secrets nur exakt gepinnte Abhaengigkeiten.
+          [ -f package-lock.json ] || { echo "::error::package-lock.json fehlt - ohne Lockfile wird nicht signiert."; exit 1; }
+          npm ci --ignore-scripts
+
+      - name: Lint
+        run: npx web-ext lint --self-hosted --source-dir build
+
+      # Bei Timeout (Pruefung bei AMO dauert laenger) schlaegt der Schritt fehl.
+      # Die Versionsnummer ist dann bei AMO bereits belegt: siehe docs/AUTOMATION.md
+      # (signierte Datei im Developer Hub herunterladen oder revision erhoehen).
+      - name: Signieren (unlisted)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          npx web-ext sign --channel=unlisted --source-dir build --artifacts-dir dist \
+            --approval-timeout 1800000
+
+      - name: xpi umbenennen, Hash berechnen
+        id: xpi
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*.xpi)
+          [ "${#files[@]}" -eq 1 ] || { echo "::error::Erwartet genau eine signierte xpi in dist/, gefunden: ${#files[@]}"; exit 1; }
+          mv "${files[0]}" "dist/bulkhead_plus-$VERSION.xpi"
+          sha=$(sha256sum "dist/bulkhead_plus-$VERSION.xpi" | cut -d' ' -f1)
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "sha256: $sha"
+
+      - name: GitHub Release (Tag + xpi)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ steps.xpi.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          upstream=$(jq -r .tag UPSTREAM.json)
+          gh release create "v$VERSION" "dist/bulkhead_plus-$VERSION.xpi" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --notes "Bulkhead Plus $VERSION (basiert auf Upstream $upstream). SHA-256 der xpi: $SHA256"
+
+      - name: updates.json auf gh-pages veroeffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # Ein Fehler beim Nachsehen (Netz, Rechte) bricht ab und wird nicht
+          # mit "gh-pages gibt es noch nicht" verwechselt.
+          heads=$(git ls-remote --heads "$remote" gh-pages)
+          if [ -n "$heads" ]; then
+            git fetch "$remote" gh-pages
+            git worktree add -B gh-pages "$RUNNER_TEMP/pages" FETCH_HEAD
+          else
+            git worktree add --orphan -b gh-pages "$RUNNER_TEMP/pages"
+            touch "$RUNNER_TEMP/pages/.nojekyll"
+          fi
+          node tools/make-updates.mjs --xpi "dist/bulkhead_plus-$VERSION.xpi" --version "$VERSION" \
+            --out "$RUNNER_TEMP/pages/updates.json" --existing "$RUNNER_TEMP/pages/updates.json"
+          cd "$RUNNER_TEMP/pages"
+          git add -A
+          git commit -m "updates.json: $VERSION"
+          git push "$remote" HEAD:gh-pages

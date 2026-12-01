@@ -1,0 +1,6 @@
+node_modules/
+build/
+dist/
+upstream-repo/
+amo-xpi/
+.DS_Store
