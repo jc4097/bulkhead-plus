@@ -304,6 +304,32 @@
     }
   }
 
+  // ---- "another proxy took over": name the most common cause -----------
+  // Upstream keeps the shown reason in #reason's title (it can change while
+  // the page is open), so follow that rather than the URL.
+  const reasonEl = document.getElementById('reason')
+  const explainEl = document.getElementById('explain')
+  /** @type {HTMLElement | null} */
+  let takenNote = null
+  function syncTakenNote () {
+    const show = !!reasonEl && reasonEl.title === 'rerouted'
+    if (!show) {
+      if (takenNote) takenNote.remove()
+      takenNote = null
+      return
+    }
+    if (takenNote || !explainEl) return
+    takenNote = el('p', 'fork-note')
+    takenNote.append(
+      el('span', 'fork-note-icon', 'i'),
+      el('span', '', 'Häufige Ursache: Für diesen Container ist noch ein eigener Proxy hinterlegt, z. B. in „Firefox Multi-Account Containers“ (Container bearbeiten → Proxy). Entferne ihn dort, oder nimm den Container in Bulkhead aus der Zuweisung. Es kann aber auch eine andere Erweiterung oder eine Proxy-Einstellung von Firefox sein.')
+    )
+    takenNote.firstElementChild?.setAttribute('aria-hidden', 'true')
+    explainEl.after(takenNote)
+  }
+  if (reasonEl) new MutationObserver(syncTakenNote).observe(reasonEl, { attributes: true, attributeFilter: ['title'] })
+  syncTakenNote()
+
   const poll = window.setInterval(tick, 2000)
   tick()
   window.addEventListener('pagehide', () => clearInterval(poll))

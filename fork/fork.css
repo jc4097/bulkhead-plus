@@ -56,3 +56,10 @@
 
 .fork-toggle { align-items: flex-start; gap: 10px; margin: 10px 0; cursor: pointer; }
 .fork-toggle input { margin-top: 3px; }
+
+/* blocked page: hint under the "another proxy" explanation */
+.fork-note { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0 0; line-height: 1.45; }
+.fork-note-icon {
+  flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%;
+  border: 1.5px solid currentColor; font: italic 700 12px/15px Georgia, serif; text-align: center; opacity: 0.8;
+}
