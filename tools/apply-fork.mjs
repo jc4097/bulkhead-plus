@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 const EXPECTED_SCRIPTS = ['decide.js', 'relays.js', 'ui/fmt.js', 'background.js']
-const NEW_SCRIPTS = ['decide.js', 'relays.js', 'ui/fmt.js', 'fork/logic.js', 'background.js', 'fork/overlay.js', 'fork/bypass.js', 'fork/failover.js']
+const NEW_SCRIPTS = ['decide.js', 'relays.js', 'ui/fmt.js', 'fork/i18n.js', 'fork/logic.js', 'background.js', 'fork/overlay.js', 'fork/bypass.js', 'fork/failover.js']
 const EXPECTED_CSP = "script-src 'self'; object-src 'none'"
 // AMO allows 250 characters. Upstream's own text is not repeated: its
 // promise ("tabs stop loading rather than fall back") is exactly what the
@@ -27,7 +27,13 @@ const HTML_HOOKS = [
   { file: 'blocked/blocked.html', pattern: 'id="retry"' }
 ]
 
+// Each page gets the translator in <head> (so it runs before upstream's page
+// scripts and the first paint is already translated) and the fork's page
+// scripts after upstream's own.
 const HTML_EDITS = [
+  { file: 'blocked/blocked.html', anchor: '<link rel="stylesheet" href="blocked.css">', insert: '\n<script src="../fork/i18n.js"></script>' },
+  { file: 'popup/popup.html', anchor: '<link rel="stylesheet" href="popup.css">', insert: '\n<script src="../fork/i18n.js"></script>' },
+  { file: 'options/options.html', anchor: '<link rel="stylesheet" href="options.css">', insert: '\n<script src="../fork/i18n.js"></script>' },
   { file: 'blocked/blocked.html', anchor: '<script src="blocked.js"></script>', insert: '\n<script src="../fork/client.js"></script>\n<script src="../fork/ui-blocked.js"></script>' },
   { file: 'popup/popup.html', anchor: '<script src="popup.js"></script>', insert: '\n  <script src="../fork/client.js"></script>\n  <script src="../fork/ui-popup.js"></script>' },
   { file: 'options/options.html', anchor: '<script src="options.js"></script>', insert: '\n<script src="../fork/client.js"></script>\n<script src="../fork/ui-options.js"></script>' }
@@ -162,15 +168,21 @@ export function build (opts = {}) {
   }
 
   // HTML anchors are checked against the source before anything is written.
-  const htmlOut = HTML_EDITS.map(e => {
-    let text
-    try {
-      text = fs.readFileSync(path.join(p.upstream, e.file), 'utf8')
-    } catch {
-      throw new BuildError(`${e.file}: file missing`)
+  // A page may have several edits; they apply one after the other.
+  /** @type {Map<string, string>} */
+  const htmlText = new Map()
+  for (const e of HTML_EDITS) {
+    let text = htmlText.get(e.file)
+    if (text === undefined) {
+      try {
+        text = fs.readFileSync(path.join(p.upstream, e.file), 'utf8')
+      } catch {
+        throw new BuildError(`${e.file}: file missing`)
+      }
     }
-    return { ...e, text: insertAfter(text, e.file, e.anchor, e.insert) }
-  })
+    htmlText.set(e.file, insertAfter(text, e.file, e.anchor, e.insert))
+  }
+  const htmlOut = HTML_EDITS.map(e => ({ ...e, text: /** @type {string} */ (htmlText.get(e.file)) }))
 
   // Never delete something that is not a build output by accident.
   const within = (dir, base) => dir === base || dir.startsWith(base + path.sep)

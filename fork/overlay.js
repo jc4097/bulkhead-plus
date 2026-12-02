@@ -7,7 +7,7 @@
 // self-test fails, nothing is wrapped, and the extension behaves exactly
 // like stock Bulkhead (which blocks). The fork's pages then say so.
 
-/* global decide, route, markHealth, badgeTab, probe, serialize, state, names, relaylib, R, usableProxy, probeToken, updateAllBadges, containerName, refreshRelays, log, forklib */
+/* global forki18n, decide, route, markHealth, badgeTab, probe, serialize, state, names, relaylib, R, usableProxy, probeToken, updateAllBadges, containerName, refreshRelays, log, forklib */
 
 // eslint-disable-next-line no-unused-vars
 const fork = (() => {
@@ -166,6 +166,8 @@ const fork = (() => {
         }
       }
     }
+    // badge titles are set once per tab; redo them in the new language
+    forki18n.onChange(() => { updateAllBadges().catch(() => null) })
     log('[bulkhead+] overlay active')
   } else {
     console.error('[bulkhead+] overlay disabled, upstream changed:', missing.join(', '))
@@ -233,7 +235,7 @@ const fork = (() => {
       /** @type {Record<string, unknown>} */
       let reply
       try {
-        if (!ok && msg.cmd !== 'state') throw new Error('Bulkhead Plus ist deaktiviert: inkompatible Bulkhead-Version.')
+        if (!ok && msg.cmd !== 'state') throw new Error(forki18n.t('err.disabled'))
         const h = handlers.get(msg.cmd)
         if (!h) throw new Error('unknown command')
         reply = { rid, ok: true, result: await h(msg.args || {}, caller) }

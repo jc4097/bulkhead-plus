@@ -1,6 +1,8 @@
 'use strict'
 // Page side of the fork RPC: forkRpc(cmd, args) -> Promise<result>.
 
+/* global forki18n */
+
 ;(() => {
   const TIMEOUT = 20000 // bypassStart may wait for a proxy check
   /** @type {any} */
@@ -27,11 +29,11 @@
       pending.delete(reply.rid)
       clearTimeout(w.timer)
       if (reply.ok) w.resolve(reply.result)
-      else w.reject(new Error(String(reply.error || 'Unbekannter Fehler.')))
+      else w.reject(new Error(String(reply.error || forki18n.t('client.unknownError'))))
     })
     p.onDisconnect.addListener(() => {
       if (port === p) port = null
-      rejectAll(new Error('Verbindung zu Bulkhead getrennt.'))
+      rejectAll(new Error(forki18n.t('client.disconnected')))
     })
     return p
   }
@@ -44,7 +46,7 @@
         const id = ++rid
         const timer = window.setTimeout(() => {
           pending.delete(id)
-          reject(new Error('Bulkhead antwortet nicht.'))
+          reject(new Error(forki18n.t('client.noAnswer')))
         }, TIMEOUT)
         pending.set(id, { resolve, reject, timer })
         port.postMessage({ rid: id, cmd, args: args || {} })

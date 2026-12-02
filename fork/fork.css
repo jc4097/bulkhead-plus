@@ -24,6 +24,15 @@
 }
 .fork-bypass select:disabled,
 #fork-panel select:disabled { opacity: 0.55; }
+select.fork-lang {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-s);
+  padding: 5px 8px;
+}
+select.fork-lang:disabled { opacity: 0.55; }
 
 /* active bypass: unmistakable */
 .fork-bypass .fork-active,

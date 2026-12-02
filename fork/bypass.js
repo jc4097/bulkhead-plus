@@ -7,14 +7,15 @@
 // A bypass is started by a click in one of the extension's own pages, never
 // by anything in here. It lives in memory only.
 
-/* global fork, forklib, state, names, updateAllBadges, log, probe, usableProxy */
+/* global forki18n, fork, forklib, state, names, updateAllBadges, log, probe, usableProxy */
 
 ;(() => {
   if (!fork.ok) return
   const bypasses = fork.bypasses
 
+  const t = forki18n.t
   /** @param {string} id @returns {string} */
-  const nameOf = id => names.get(id) || (id === 'firefox-default' ? 'Kein Container' : id === 'firefox-private' ? 'Private Fenster' : id)
+  const nameOf = id => names.get(id) || (id === 'firefox-default' ? t('ctx.default') : id === 'firefox-private' ? t('ctx.private') : id)
   /** @param {number} t @returns {string} */
   const clock = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   /** @param {string} id */
@@ -52,13 +53,13 @@
     reloadTabs(id)
     const name = nameOf(id)
     if (why === 'recovered') {
-      fork.notify(`bypass-${id}`, 'Wieder über den Proxy', `„${name}“: Der Proxy antwortet wieder. Die Freigabe ohne VPN ist beendet, die Tabs wurden neu geladen.`)
+      fork.notify(`bypass-${id}`, t('bp.n.recovered.title'), t('bp.n.recovered.body', { name }))
     } else if (why === 'expired') {
-      fork.notify(`bypass-${id}`, 'Freigabe ohne VPN abgelaufen', `„${name}“ ist wieder gesperrt, bis der Proxy antwortet.`)
+      fork.notify(`bypass-${id}`, t('bp.n.expired.title'), t('bp.n.expired.body', { name }))
     } else if (why === 'carries') {
-      fork.notify(`bypass-${id}`, 'Freigabe ohne VPN beendet', `„${name}“: Der Proxy leitet wieder Daten weiter, nur die Mullvad-Prüfung antwortet noch nicht. Der Container bleibt gesperrt, bis sie gelingt.`)
+      fork.notify(`bypass-${id}`, t('bp.n.ended.title'), t('bp.n.carries.body', { name }))
     } else if (why === 'blocked') {
-      fork.notify(`bypass-${id}`, 'Freigabe ohne VPN beendet', `„${name}“ ist wieder gesperrt: Der Proxy antwortet, aber die Prüfung des Ausgangs schlug fehl.`)
+      fork.notify(`bypass-${id}`, t('bp.n.ended.title'), t('bp.n.blocked.body', { name }))
     }
   }
 
@@ -98,26 +99,26 @@
    */
   async function start (args, caller) {
     const id = args.cookieStoreId
-    if (typeof id !== 'string' || id === '') throw new Error('Kein Container angegeben.')
+    if (typeof id !== 'string' || id === '') throw new Error(t('bp.err.noContainer'))
     const ms = forklib.bypassDuration(args.minutes)
-    if (ms === undefined) throw new Error('Ungültige Dauer.')
-    if (!fork.features.bypass) throw new Error('Die Freigabe ohne VPN ist in den Einstellungen nicht aktiviert.')
-    if (state.ready !== true) throw new Error('Bulkhead startet noch.')
+    if (ms === undefined) throw new Error(t('bp.err.badDuration'))
+    if (!fork.features.bypass) throw new Error(t('bp.err.off'))
+    if (state.ready !== true) throw new Error(t('bp.err.starting'))
     let c = containerOf(id)
-    if (!c) throw new Error('Diesem Container ist kein Proxy zugewiesen.')
+    if (!c) throw new Error(t('bp.err.noProxy'))
     const stale = Date.now() - (verdictAt.get(id) || 0) > VERDICT_FRESH_MS
     if (forklib.mayCheckForBypass(c) || (forklib.canStartBypass(c) && stale)) {
       await freshVerdict(id)
       // The page that asked is gone (popup closed while waiting): nobody is
       // looking any more, so nothing starts.
-      if (caller && !caller.alive()) throw new Error('Abgebrochen.')
-      if (!fork.features.bypass) throw new Error('Die Freigabe ohne VPN ist in den Einstellungen nicht aktiviert.')
-      if (state.ready !== true) throw new Error('Bulkhead startet noch.')
+      if (caller && !caller.alive()) throw new Error(t('bp.err.cancelled'))
+      if (!fork.features.bypass) throw new Error(t('bp.err.off'))
+      if (state.ready !== true) throw new Error(t('bp.err.starting'))
       c = containerOf(id)
-      if (!c) throw new Error('Diesem Container ist kein Proxy zugewiesen.')
-      if (c.health === 'up') throw new Error('Die Freigabe ist nur möglich, wenn der Proxy ausgefallen ist. Er antwortet gerade.')
+      if (!c) throw new Error(t('bp.err.noProxy'))
+      if (c.health === 'up') throw new Error(t('bp.err.answering'))
     }
-    if (!forklib.canStartBypass(c)) throw new Error('Die Freigabe ist nur möglich, wenn der Proxy ausgefallen ist.')
+    if (!forklib.canStartBypass(c)) throw new Error(t('bp.err.onlyDown'))
     const now = Date.now()
     const old = bypasses.get(id)
     if (old) clearTimeout(old.timer)
@@ -128,10 +129,10 @@
       ? { startedAt: now, until: null, unlimited: true, maxUntil: now + forklib.BYPASS_MAX_MS, exits, timer: setTimeout(() => end(id, 'expired'), forklib.BYPASS_MAX_MS) }
       : { startedAt: now, until: now + ms, unlimited: false, exits, timer: setTimeout(() => end(id, 'expired'), ms) }
     bypasses.set(id, entry)
-    const till = entry.until === null ? 'bis der Proxy wieder antwortet' : `bis ${clock(entry.until)}`
+    const till = entry.until === null ? t('bp.till.proxy') : t('bp.till.time', { time: clock(entry.until) })
     log(`[bulkhead+] ${id}: bypass started by the user, ${entry.until === null ? 'no time limit' : 'until ' + clock(entry.until)}`)
     updateAllBadges()
-    fork.notify(`bypass-${id}`, 'Container ohne VPN geöffnet', `„${nameOf(id)}“ surft ${till} ohne Proxy über deine echte Verbindung.`)
+    fork.notify(`bypass-${id}`, t('bp.n.started.title'), t('bp.n.started.body', { name: nameOf(id), till }))
     return { until: entry.until }
   }
 
@@ -229,7 +230,7 @@
     browser.browserAction.setBadgeText({ text: 'IP!', tabId: tab.id }).catch(gone)
     browser.browserAction.setBadgeBackgroundColor({ color: '#ff5400', tabId: tab.id }).catch(gone)
     browser.browserAction.setTitle({
-      title: `UNGESCHÜTZT — „${nameOf(tab.cookieStoreId)}“ surft ohne Proxy über deine echte Verbindung (${b && b.until !== null ? 'bis ' + clock(b.until) : 'bis der Proxy wieder antwortet'})`,
+      title: t('bp.badge', { name: nameOf(tab.cookieStoreId), till: b && b.until !== null ? t('bp.till.time', { time: clock(b.until) }) : t('bp.till.proxy') }),
       tabId: tab.id
     }).catch(gone)
   })

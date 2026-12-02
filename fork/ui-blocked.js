@@ -3,7 +3,7 @@
 // (button, then an explicit confirmation), only while the container's proxy
 // is down, and a loud notice while one is active. The background enforces every rule; this only asks.
 
-/* global forkRpc */
+/* global forkRpc, forki18n */
 
 ;(() => {
   const link = document.createElement('link')
@@ -18,6 +18,8 @@
   const actions = document.querySelector('.actions')
   if (!actions) return
 
+  const t = forki18n.t
+
   /** @param {string} tag @param {string} [cls] @param {string} [text] */
   function el (tag, cls, text) {
     const e = document.createElement(tag)
@@ -31,8 +33,8 @@
 
   /** @param {string} id @param {Record<string, string>} [names] */
   function nameOf (id, names) {
-    if (id === 'firefox-default') return 'Kein Container'
-    if (id === 'firefox-private') return 'Private Fenster'
+    if (id === 'firefox-default') return t('ctx.default')
+    if (id === 'firefox-private') return t('ctx.private')
     return (names && Object.hasOwn(names, id) && names[id]) || id
   }
 
@@ -67,26 +69,23 @@
   /** @param {HTMLElement} box @param {boolean} down */
   function renderOffer (box, down) {
     box.textContent = ''
-    box.append(el('h2', 'fork-title', 'Ohne VPN öffnen'))
-    box.append(el('p', 'fork-text', (down
-      ? 'Der Proxy dieses Containers ist nicht erreichbar. '
-      : 'Der Proxy dieses Containers wird noch geprüft. Der Knopf prüft ihn sofort und gibt nur frei, wenn er ausgefallen ist. ') +
-      'Mit der Freigabe surft der Container über deine echte Verbindung: Webseiten sehen deine echte IP-Adresse (oder die der Mullvad-App, falls sie verbunden ist). Die Freigabe endet automatisch, sobald der Proxy wieder antwortet.'))
+    box.append(el('h2', 'fork-title', t('bl.title')))
+    box.append(el('p', 'fork-text', (down ? t('bl.down') : t('bl.check')) + t('bl.tail')))
     const row = el('div', 'row wrap fork-row')
     const select = /** @type {HTMLSelectElement} */ (el('select', 'fork-duration'))
-    select.setAttribute('aria-label', 'Dauer')
+    select.setAttribute('aria-label', t('dur.label'))
     {
-      const o = /** @type {HTMLOptionElement} */ (el('option', '', 'Ohne Zeitlimit (höchstens 12 Std.)'))
+      const o = /** @type {HTMLOptionElement} */ (el('option', '', t('dur.none')))
       o.value = '0'
       o.selected = true
       select.append(o)
     }
     for (const m of [15, 30, 60]) {
-      const o = /** @type {HTMLOptionElement} */ (el('option', '', `${m} Minuten`))
+      const o = /** @type {HTMLOptionElement} */ (el('option', '', t('dur.min', { n: m })))
       o.value = String(m)
       select.append(o)
     }
-    const go = /** @type {HTMLButtonElement} */ (el('button', 'primary', 'Container ohne VPN öffnen'))
+    const go = /** @type {HTMLButtonElement} */ (el('button', 'primary', t('bl.go')))
     row.append(select, go)
     box.append(row)
 
@@ -95,10 +94,10 @@
     // confirming; the confirming button sits next to it.
     const confirmRow = el('div', 'row wrap fork-row')
     confirmRow.hidden = true
-    const question = el('p', 'fork-text', 'Wirklich ohne VPN öffnen? Webseiten in diesem Container sehen dann deine echte IP-Adresse.')
+    const question = el('p', 'fork-text', t('bl.question'))
     question.hidden = true
-    const cancel = /** @type {HTMLButtonElement} */ (el('button', '', 'Abbrechen'))
-    const yes = /** @type {HTMLButtonElement} */ (el('button', 'primary', 'Ja, ohne VPN öffnen'))
+    const cancel = /** @type {HTMLButtonElement} */ (el('button', '', t('bl.cancel')))
+    const yes = /** @type {HTMLButtonElement} */ (el('button', 'primary', t('bl.yes')))
     confirmRow.append(cancel, yes)
     box.append(question, confirmRow)
 
@@ -114,18 +113,18 @@
       if (yes.disabled) return
       yes.disabled = true
       cancel.disabled = true
-      yes.textContent = 'Prüfe Proxy…'
+      yes.textContent = t('bl.checking')
       try {
         await forkRpc('bypassStart', { cookieStoreId: container, minutes: Number(select.value) })
         if (safeTarget) location.replace(safeTarget)
         else {
           box.textContent = ''
-          box.append(el('p', 'fork-text', 'Freigabe aktiv.'))
+          box.append(el('p', 'fork-text', t('bl.done')))
         }
       } catch (e) {
         yes.disabled = false
         cancel.disabled = false
-        yes.textContent = 'Ja, ohne VPN öffnen'
+        yes.textContent = t('bl.yes')
         step(false)
         setError(box, e instanceof Error ? e.message : String(e))
       }
@@ -135,14 +134,14 @@
   /** @param {HTMLElement} box @param {number | null} until */
   function renderActive (box, until) {
     box.textContent = ''
-    box.append(el('div', 'banner danger fork-active', until === null ? 'Dieser Container ist ohne VPN freigegeben, bis der Proxy wieder antwortet.' : `Dieser Container ist bis ${clock(until)} ohne VPN freigegeben.`))
+    box.append(el('div', 'banner danger fork-active', until === null ? t('bl.active.open') : t('bl.active.time', { time: clock(until) })))
     const row = el('div', 'row wrap fork-row')
     if (safeTarget) {
-      const load = el('button', 'primary', 'Seite jetzt laden')
+      const load = el('button', 'primary', t('bl.load'))
       load.addEventListener('click', () => location.replace(safeTarget))
       row.append(load)
     }
-    const end = el('button', '', 'Freigabe beenden')
+    const end = el('button', '', t('bl.end'))
     end.addEventListener('click', async () => {
       end.disabled = true
       try {
@@ -184,17 +183,17 @@
     }
     const box = foSection
     box.textContent = ''
-    box.append(el('h2', 'fork-title', 'Ausweich-Proxy'))
+    box.append(el('h2', 'fork-title', t('bl.fo.title')))
     const active = fo.chain[fo.index]
     const next = fo.chain[(fo.index + 1) % fo.chain.length]
     const text = c.health === 'unknown'
-      ? `Der Proxy ${active.host} wird gerade geprüft. Antwortet er, lädt die Seite von selbst.`
+      ? t('bl.fo.checking', { host: active.host })
       : fo.exhausted
-        ? `Keiner der ${fo.chain.length} hinterlegten Proxys hat geantwortet. Bulkhead Plus versucht es in einigen Minuten erneut.`
-        : `${active.host} antwortet nicht. Bulkhead Plus wechselt nach etwa 15 Sekunden von selbst auf den nächsten Proxy der Liste und lädt die Seite dann. „Re-check and retry“ prüft alle Proxys der Liste gleichzeitig und nimmt den obersten, der antwortet.`
+        ? t('bl.fo.exhausted', { n: fo.chain.length })
+        : t('bl.fo.down', { host: active.host })
     box.append(el('p', 'fork-text', text))
     const row = el('div', 'row wrap fork-row')
-    const go = /** @type {HTMLButtonElement} */ (el('button', 'primary', `Jetzt wechseln auf ${next.host}`))
+    const go = /** @type {HTMLButtonElement} */ (el('button', 'primary', t('bl.fo.now', { host: next.host })))
     go.addEventListener('click', async () => {
       if (go.disabled) return
       go.disabled = true
@@ -228,7 +227,7 @@
       ev.preventDefault()
       const label = retry.textContent
       retry.disabled = true
-      retry.textContent = 'Prüfe alle Proxys…'
+      retry.textContent = t('bl.recheckAll')
       try {
         await forkRpc('failoverBest', { cookieStoreId: container })
       } catch (e) {
@@ -250,7 +249,7 @@
       actions.after(sub)
     }
     const missing = Array.isArray(fs.missing) ? fs.missing.join(', ') : ''
-    sub.textContent = `Bulkhead Plus ist deaktiviert (inkompatible Bulkhead-Version: ${missing}). Bulkhead selbst schützt weiter.`
+    sub.textContent = t('off.long', { missing })
   }
 
   /** @param {any} fs @param {any} st */
@@ -322,13 +321,23 @@
     takenNote = el('p', 'fork-note')
     takenNote.append(
       el('span', 'fork-note-icon', 'i'),
-      el('span', '', 'Häufige Ursache: Für diesen Container ist noch ein eigener Proxy hinterlegt, z. B. in „Firefox Multi-Account Containers“ (Container bearbeiten → Proxy). Entferne ihn dort, oder nimm den Container in Bulkhead aus der Zuweisung. Es kann aber auch eine andere Erweiterung oder eine Proxy-Einstellung von Firefox sein.')
+      el('span', '', t('bl.taken'))
     )
     takenNote.firstElementChild?.setAttribute('aria-hidden', 'true')
     explainEl.after(takenNote)
   }
   if (reasonEl) new MutationObserver(syncTakenNote).observe(reasonEl, { attributes: true, attributeFilter: ['title'] })
   syncTakenNote()
+
+  // a language change redraws everything the fork drew
+  forki18n.onChange(() => {
+    shownKey = ''
+    foKey = ''
+    if (takenNote) takenNote.remove()
+    takenNote = null
+    syncTakenNote()
+    tick()
+  })
 
   const poll = window.setInterval(tick, 2000)
   tick()

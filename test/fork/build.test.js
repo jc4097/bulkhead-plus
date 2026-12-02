@@ -7,10 +7,20 @@ const path = require('node:path')
 
 const ROOT = path.join(__dirname, '../..')
 const UP = path.join(ROOT, 'upstream')
+// every edit: the anchor (once in upstream) and what is inserted right after it
 const HTML = {
-  'blocked/blocked.html': { anchor: '<script src="blocked.js"></script>', insert: '\n<script src="../fork/client.js"></script>\n<script src="../fork/ui-blocked.js"></script>' },
-  'popup/popup.html': { anchor: '<script src="popup.js"></script>', insert: '\n  <script src="../fork/client.js"></script>\n  <script src="../fork/ui-popup.js"></script>' },
-  'options/options.html': { anchor: '<script src="options.js"></script>', insert: '\n<script src="../fork/client.js"></script>\n<script src="../fork/ui-options.js"></script>' }
+  'blocked/blocked.html': [
+    { anchor: '<link rel="stylesheet" href="blocked.css">', insert: '\n<script src="../fork/i18n.js"></script>' },
+    { anchor: '<script src="blocked.js"></script>', insert: '\n<script src="../fork/client.js"></script>\n<script src="../fork/ui-blocked.js"></script>' }
+  ],
+  'popup/popup.html': [
+    { anchor: '<link rel="stylesheet" href="popup.css">', insert: '\n<script src="../fork/i18n.js"></script>' },
+    { anchor: '<script src="popup.js"></script>', insert: '\n  <script src="../fork/client.js"></script>\n  <script src="../fork/ui-popup.js"></script>' }
+  ],
+  'options/options.html': [
+    { anchor: '<link rel="stylesheet" href="options.css">', insert: '\n<script src="../fork/i18n.js"></script>' },
+    { anchor: '<script src="options.js"></script>', insert: '\n<script src="../fork/client.js"></script>\n<script src="../fork/ui-options.js"></script>' }
+  ]
 }
 
 let buildMod
@@ -61,7 +71,7 @@ test('build', async (t) => {
     assert.deepEqual(gecko.data_collection_permissions, up.browser_specific_settings.gecko.data_collection_permissions)
     assert.ok(m.description.startsWith('Fork of Bulkhead by S4N-T0S'))
     assert.ok(m.description.length <= 250, 'AMO limit')
-    assert.deepEqual(m.background.scripts, ['decide.js', 'relays.js', 'ui/fmt.js', 'fork/logic.js', 'background.js', 'fork/overlay.js', 'fork/bypass.js', 'fork/failover.js'])
+    assert.deepEqual(m.background.scripts, ['decide.js', 'relays.js', 'ui/fmt.js', 'fork/i18n.js', 'fork/logic.js', 'background.js', 'fork/overlay.js', 'fork/bypass.js', 'fork/failover.js'])
     assert.equal(m.background.persistent, true)
   })
 
@@ -89,13 +99,21 @@ test('build', async (t) => {
   })
 
   await t.test('html files differ only by the inserted lines', () => {
-    for (const [f, { anchor, insert }] of Object.entries(HTML)) {
+    for (const [f, edits] of Object.entries(HTML)) {
       const a = fs.readFileSync(path.join(UP, f), 'utf8')
       const b = fs.readFileSync(path.join(out, f), 'utf8')
       assert.notEqual(a, b)
-      assert.equal(a.split(anchor).length, 2, `${f}: anchor once upstream`)
-      assert.equal(b, a.replace(anchor, anchor + insert), f)
-      assert.equal(b.length, a.length + insert.length)
+      let expected = a
+      let added = 0
+      for (const { anchor, insert } of edits) {
+        assert.equal(a.split(anchor).length, 2, `${f}: anchor once upstream`)
+        expected = expected.replace(anchor, anchor + insert)
+        added += insert.length
+      }
+      assert.equal(b, expected, f)
+      assert.equal(b.length, a.length + added)
+      // the translator runs in <head>, before any upstream page script
+      assert.equal(b.indexOf('<script'), b.indexOf('<script src="../fork/i18n.js">'), f)
     }
   })
 
@@ -191,7 +209,7 @@ test('negative: --release rejects the placeholder, missing files fail without al
   // missing referenced file: use a fork dir without the page scripts
   const forkDir = path.join(tmpdir('fork'), 'fork')
   fs.mkdirSync(forkDir)
-  for (const f of ['logic.js', 'overlay.js', 'bypass.js']) fs.copyFileSync(path.join(ROOT, 'fork', f), path.join(forkDir, f))
+  for (const f of ['i18n.js', 'logic.js', 'overlay.js', 'bypass.js']) fs.copyFileSync(path.join(ROOT, 'fork', f), path.join(forkDir, f))
   const out = path.join(tmpdir('miss'), 'b')
   assert.throws(() => buildMod.build({ out, forkDir }), /referenced file missing in build: fork\/(failover|client|ui-)/)
   const r = buildMod.build({ out, forkDir, allowMissing: true })

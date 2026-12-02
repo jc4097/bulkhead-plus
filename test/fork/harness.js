@@ -21,6 +21,7 @@
 //   tabs                initial tab list for tabs.query, e.g. [{ id: 5, cookieStoreId, url, discarded }]
 //   settle              wait until the first-hydrate probes are done (default true)
 //   verbose             let the scripts' console.log through (default silent)
+//   uiLanguage          what browser.i18n.getUILanguage() returns (default "de", so the German texts the tests assert are the active ones)
 //
 // API
 //   h.route(details)    run every registered proxy.onRequest listener; returns the first-registered one's result
@@ -166,6 +167,7 @@ async function createHarness (opts = {}) {
       async reload (id, props) { calls.reloads.push({ tabId: id, props: clone(props) }) },
       async getCurrent () { return undefined }
     },
+    i18n: { getUILanguage: () => opts.uiLanguage || 'de' },
     alarms: { create () {}, clear: async () => true, onAlarm: events.alarmsOnAlarm },
     notifications: {
       create (id, options) { calls.notifications.push({ id, options: clone(options) }); return Promise.resolve(id) },
@@ -220,7 +222,7 @@ async function createHarness (opts = {}) {
   sandbox.__reportError = e => errors.push(e)
 
   const scripts = [
-    ['decide.js', 'upstream'], ['relays.js', 'upstream'], ['ui/fmt.js', 'upstream'], ['fork/logic.js', 'fork'], ['background.js', 'upstream'],
+    ['decide.js', 'upstream'], ['relays.js', 'upstream'], ['ui/fmt.js', 'upstream'], ['fork/i18n.js', 'fork'], ['fork/logic.js', 'fork'], ['background.js', 'upstream'],
     ['fork/overlay.js', 'fork'], ['fork/bypass.js', 'fork']
   ]
   if (opts.withFailover) {

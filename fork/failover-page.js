@@ -1,11 +1,14 @@
 'use strict'
 // Bulkhead Plus: management page for failover lists. DOM building only.
 
-/* global forkRpc */
+/* global forkRpc, forki18n */
 
 ;(() => {
   const MAX = 5
-  const IDS = [['firefox-default', 'Kein Container'], ['firefox-private', 'Private Fenster']]
+  const t = forki18n.t
+  // the two built-in contexts are named in the current language when drawn
+  const IDS = ['firefox-default', 'firefox-private']
+  const ctxName = (/** @type {string} */ id) => id === 'firefox-private' ? t('ctx.private') : t('ctx.default')
   const cardsEl = /** @type {HTMLElement} */ (document.getElementById('cards'))
 
   /** @type {Map<string, any>} */
@@ -52,7 +55,7 @@
     }
     if (item.relay) {
       const r = relayByHost(item.relay)
-      return { host: item.relay, place: r ? [r.city, r.country].filter(Boolean).join(', ') : '', addr: 'wird beim Speichern aufgelöst' }
+      return { host: item.relay, place: r ? [r.city, r.country].filter(Boolean).join(', ') : '', addr: t('fp.resolveLater') }
     }
     return { host: item.socksHost, place: '', addr: `${item.ip}:${item.port || 1080}` }
   }
@@ -65,9 +68,9 @@
   /** @param {any} card */
   function needsConfirm (card) {
     const cur = appState.containers[card.id]
-    if (!cur) return 'Dem Container wird Eintrag 1 zugewiesen.'
+    if (!cur) return t('fp.confirm.none')
     const inList = card.items.some((/** @type {any} */ it) => it.entry ? sameEntry(it.entry, cur) : it.relay === cur.host)
-    return inList ? '' : 'Der aktive Server wird auf Eintrag 1 umgestellt.'
+    return inList ? '' : t('fp.confirm.switch')
   }
 
   function touch (/** @type {any} */ card) {
@@ -115,33 +118,33 @@
     const box = el('div', 'fo-add')
     const full = card.items.length >= MAX
     const tabs = el('div', 'row wrap')
-    for (const [mode, label] of [['list', 'Aus der Serverliste'], ['manual', 'Von Hand']]) {
+    for (const [mode, label] of [['list', t('fp.tab.list')], ['manual', t('fp.tab.manual')]]) {
       const b = btn(label, () => { card.mode = mode; render(card) }, 'chip')
       b.setAttribute('aria-pressed', String(card.mode === mode))
       tabs.append(b)
     }
     box.append(tabs)
     if (full) {
-      box.append(el('div', 'sub', `Mehr als ${MAX} Einträge sind nicht möglich.`))
+      box.append(el('div', 'sub', t('fp.full', { max: MAX })))
       return box
     }
     if (card.mode === 'manual') {
-      const name = input('SOCKS-Name (z. B. de-dus-wg-socks5-101)')
-      const ip = input('IP-Adresse (10.x.x.x)')
+      const name = input(t('fp.ph.socks'))
+      const ip = input(t('fp.ph.ip'))
       name.className = 'grow'
       const r = el('div', 'row wrap')
-      r.append(name, ip, btn('Hinzufügen', () => {
+      r.append(name, ip, btn(t('fp.add'), () => {
         const socksHost = name.value.trim()
         if (!socksHost || !ip.value.trim()) return
         card.items.push({ socksHost, ip: ip.value.trim() })
         touch(card)
       }))
-      box.append(r, el('div', 'sub', 'Notlösung, falls sich der Name nicht auflösen lässt. Bei verbundener Mullvad-App im Terminal: dig +short de-dus-wg-socks5-101.relays.mullvad.net'))
+      box.append(r, el('div', 'sub', t('fp.manualHint')))
     } else {
-      const filter = input('Filter, z. B. de-dus oder Düsseldorf')
+      const filter = input(t('fp.ph.filter'))
       filter.className = 'grow'
       const sel = /** @type {HTMLSelectElement} */ (el('select'))
-      sel.setAttribute('aria-label', 'Server')
+      sel.setAttribute('aria-label', t('fp.server'))
       const fill = () => {
         const q = filter.value.trim().toLowerCase()
         sel.replaceChildren()
@@ -157,14 +160,14 @@
       const r1 = el('div', 'row wrap')
       r1.append(filter)
       const r2 = el('div', 'row wrap')
-      r2.append(sel, btn('Hinzufügen', () => {
+      r2.append(sel, btn(t('fp.add'), () => {
         if (!sel.value) return
         if (card.items.some((/** @type {any} */ it) => describe(it).host === sel.value)) return
         card.items.push({ relay: sel.value })
         touch(card)
       }))
       box.append(r1, r2)
-      if (!relays.length) box.append(el('div', 'sub', 'Die Serverliste ist nicht verfügbar. Nutze „Von Hand“.'))
+      if (!relays.length) box.append(el('div', 'sub', t('fp.noRelays')))
     }
     return box
   }
@@ -175,12 +178,13 @@
     root.replaceChildren()
     const info = appState.containers[card.id]
     const head = el('div', 'fo-head')
-    head.append(el('h3', '', card.name))
+    head.append(el('h3', '', card.builtin ? ctxName(card.id) : card.name))
     if (info) {
-      head.append(el('span', `pill ${info.health || 'unknown'}`, info.health || 'unknown'))
-      head.append(el('span', 'sub', `aktuell: ${info.host}${info.city ? `, ${info.city}` : ''}`))
+      const hk = `health.${info.health || 'unknown'}`
+      head.append(el('span', `pill ${info.health || 'unknown'}`, t(hk) === hk ? String(info.health) : t(hk)))
+      head.append(el('span', 'sub', t('fp.current', { host: `${info.host}${info.city ? `, ${info.city}` : ''}` })))
     } else {
-      head.append(el('span', 'sub', 'kein Proxy zugewiesen'))
+      head.append(el('span', 'sub', t('fp.noProxy')))
     }
     root.append(head)
 
@@ -191,20 +195,20 @@
       const li = el('li', `fo-item${!card.dirty && i === activeIdx ? ' active' : ''}`)
       li.append(el('span', 'fo-pos', String(i + 1)))
       const text = el('div', 'grow')
-      text.append(el('div', '', `${d.host}${d.place ? ` — ${d.place}` : ''}${i === 0 ? ' (Hauptproxy)' : ''}`), el('div', 'sub mono', d.addr))
+      text.append(el('div', '', `${d.host}${d.place ? ` — ${d.place}` : ''}${i === 0 ? t('fp.main') : ''}`), el('div', 'sub mono', d.addr))
       li.append(text)
       const up = btn('↑', () => { card.items.splice(i - 1, 0, card.items.splice(i, 1)[0]); touch(card) }, 'iconbtn')
       up.disabled = i === 0
-      up.title = 'Nach oben'
-      up.setAttribute('aria-label', `${d.host} nach oben`)
+      up.title = t('fp.up')
+      up.setAttribute('aria-label', t('fp.upOf', { host: d.host }))
       const down = btn('↓', () => { card.items.splice(i + 1, 0, card.items.splice(i, 1)[0]); touch(card) }, 'iconbtn')
       down.disabled = i === card.items.length - 1
-      down.title = 'Nach unten'
-      down.setAttribute('aria-label', `${d.host} nach unten`)
-      li.append(up, down, btn('Entfernen', () => { card.items.splice(i, 1); touch(card) }, 'quiet'))
+      down.title = t('fp.down')
+      down.setAttribute('aria-label', t('fp.downOf', { host: d.host }))
+      li.append(up, down, btn(t('fp.remove'), () => { card.items.splice(i, 1); touch(card) }, 'quiet'))
       list.append(li)
     })
-    if (!card.items.length) list.append(el('li', 'sub', 'Noch keine Ausweich-Proxys.'))
+    if (!card.items.length) list.append(el('li', 'sub', t('fp.none')))
     root.append(list, addRow(card))
 
     if (card.error) {
@@ -217,23 +221,23 @@
       const b = el('div', 'banner warn')
       b.append(el('p', '', warn))
       const r = el('div', 'row')
-      r.append(btn('Trotzdem speichern', () => save(card), 'primary'), btn('Abbrechen', () => { card.confirm = false; render(card) }, 'quiet'))
+      r.append(btn(t('fp.saveAnyway'), () => save(card), 'primary'), btn(t('fp.cancel'), () => { card.confirm = false; render(card) }, 'quiet'))
       b.append(r)
       root.append(b)
     }
     const actions = el('div', 'fo-actions')
-    const saveBtn = btn('Speichern', () => {
-      if (!card.items.length) { card.error = 'Die Liste ist leer. Zum Entfernen nutze „Liste löschen“.'; render(card); return }
+    const saveBtn = btn(t('fp.save'), () => {
+      if (!card.items.length) { card.error = t('fp.empty'); render(card); return }
       if (needsConfirm(card)) { card.confirm = true; card.error = ''; render(card) } else save(card)
     }, 'primary')
     saveBtn.disabled = !card.dirty
     actions.append(saveBtn)
     const hasStored = !!snap.failover[card.id]
-    const delBtn = btn('Liste löschen', () => clear(card), 'quiet')
+    const delBtn = btn(t('fp.clear'), () => clear(card), 'quiet')
     delBtn.disabled = !hasStored
     actions.append(delBtn)
     if (card.saved) {
-      const note = el('span', 'ok-note', 'Gespeichert.')
+      const note = el('span', 'ok-note', t('fp.saved'))
       note.setAttribute('role', 'status')
       actions.append(note)
     }
@@ -267,6 +271,10 @@
     }
   }
 
+  /** what to redo when the language changes */
+  let redo = () => {}
+  forki18n.onChange(() => redo())
+
   async function init () {
     let sn
     try {
@@ -277,20 +285,23 @@
     if (sn.ok === false) {
       const d = /** @type {HTMLElement} */ (document.getElementById('disabled'))
       d.hidden = false
-      d.textContent = `Bulkhead Plus ist deaktiviert (inkompatible Bulkhead-Version: ${(sn.missing || []).join(', ')})`
+      redo = () => { d.textContent = t('off.short', { missing: (sn.missing || []).join(', ') }) }
+      redo()
       ;/** @type {HTMLElement} */ (document.getElementById('intro')).hidden = true
       return
     }
     if (!sn.features || sn.features.failover !== true) {
       const d = /** @type {HTMLElement} */ (document.getElementById('disabled'))
       d.hidden = false
-      d.textContent = 'Ausweich-Proxys sind nicht aktiviert. Schalte sie in den Bulkhead-Einstellungen unter „Bulkhead Plus“ ein und lade diese Seite neu.'
+      redo = () => { d.textContent = t('fp.disabled') }
+      redo()
       ;/** @type {HTMLElement} */ (document.getElementById('intro')).hidden = true
       return
     }
-    const contexts = [...IDS]
+    /** @type {Array<[string, string, boolean]>} */
+    const contexts = IDS.map(id => [id, ctxName(id), true])
     try {
-      for (const c of await browser.contextualIdentities.query({})) contexts.push([c.cookieStoreId, c.name])
+      for (const c of await browser.contextualIdentities.query({})) contexts.push([c.cookieStoreId, c.name, false])
     } catch {
       // no containers available
     }
@@ -299,13 +310,15 @@
     } catch {
       relays = []
     }
-    for (const [id, name] of contexts) {
-      const card = { id, name, el: el('section', 'card'), items: [], dirty: false, error: '', saved: false, confirm: false, mode: 'list', sig: '' }
+    for (const [id, name, builtin] of contexts) {
+      const card = { id, name, builtin, el: el('section', 'card'), items: [], dirty: false, error: '', saved: false, confirm: false, mode: 'list', sig: '' }
       cards.set(id, card)
       cardsEl.append(card.el)
     }
     await refresh()
     setInterval(refresh, 5000)
+    // redraw in the new language (what the user typed or has not saved stays)
+    redo = () => { for (const card of cards.values()) render(card) }
   }
 
   init()

@@ -9,19 +9,19 @@
 // or empties `containers[id]`, and never writes anything that is not a
 // validated chain entry.
 
-/* global fork, forklib, state, names, serialize, relaylib, refreshRelays, usableProxy, log, probe, PROBE_URL */
+/* global forki18n, fork, forklib, state, names, serialize, relaylib, refreshRelays, usableProxy, log, probe, PROBE_URL */
 
 ;(() => {
   if (!fork.ok) return
   const KEY = 'forkFailover'
-  const DNS_HINT = 'Ist die Mullvad-App verbunden und DNS-über-HTTPS abgeschaltet? Notlösung: IP-Adresse von Hand eintragen.'
+  const t = forki18n.t
 
   /** @type {Record<string, any[]>} */
   let chains = {}
   /** @type {Map<string, ReturnType<typeof forklib.newEpisode>>} */
   const episodes = new Map()
 
-  const nameOf = (/** @type {string} */ id) => names.get(id) || (id === 'firefox-default' ? 'Kein Container' : id === 'firefox-private' ? 'Private Fenster' : id)
+  const nameOf = (/** @type {string} */ id) => names.get(id) || (id === 'firefox-default' ? t('ctx.default') : id === 'firefox-private' ? t('ctx.private') : id)
   const valid = (/** @type {any} */ e) => forklib.validChainEntry(e, relaylib.isTunnelAddress, usableProxy)
   const own = (/** @type {any} */ o, /** @type {string} */ k) => !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k)
   const assignable = (/** @type {unknown} */ id) => id === 'firefox-default' || id === 'firefox-private' || (typeof id === 'string' && id.startsWith('firefox-container-'))
@@ -89,7 +89,7 @@
 
   // ---- decisions -----------------------------------------------------------
 
-  const needOn = () => { if (!fork.features.failover) throw new Error('Ausweich-Proxys sind in den Einstellungen nicht aktiviert.') }
+  const needOn = () => { if (!fork.features.failover) throw new Error(t('fo.err.off')) }
   // switched off in the settings: nothing pending survives, lists stay stored
   fork.onFeatures(() => {
     if (fork.features.failover) return
@@ -116,12 +116,12 @@
     }
     const name = nameOf(id)
     if (r.recovered) {
-      fork.notify(`failover-${id}`, 'Proxy gewechselt',
-        `„${name}“ läuft jetzt über ${c.host} (${c.city}). Neue Ausgangs-IP: ${c.exitIp || 'unbekannt'}. Eingeloggte Seiten sehen einen anderen Standort.`)
+      fork.notify(`failover-${id}`, t('fo.n.switched.title'),
+        t('fo.n.switched.body', { name, host: c.host, city: c.city, ip: c.exitIp || t('unknown') }))
     }
     if (r.exhausted) {
-      fork.notify(`failover-${id}`, 'Alle Proxys nicht erreichbar',
-        `„${name}“ bleibt gesperrt. Keiner der ${chain.length} hinterlegten Proxys antwortet. Ist die Mullvad-App verbunden?`)
+      fork.notify(`failover-${id}`, t('fo.n.exhausted.title'),
+        t('fo.n.exhausted.body', { name, n: chain.length }))
     }
     if (r.switchTo !== null) {
       const from = chain[current]
@@ -174,8 +174,7 @@
 
   /** @param {any} input @param {number} n @param {any[]} known */
   async function resolveEntry (input, n, known) {
-    const label = `Eintrag ${n}`
-    if (!input || typeof input !== 'object') throw new Error(`${label}: ungültige Angabe.`)
+    if (!input || typeof input !== 'object') throw new Error(t('fo.err.invalid', { n }))
     /** @type {any} */
     let entry
     if (typeof input.relay === 'string') {
@@ -188,44 +187,44 @@
         try {
           memo = await refreshRelays(false)
         } catch (e) {
-          throw new Error(`${label}: Die Serverliste konnte nicht geladen werden (${e instanceof Error ? e.message : String(e)}).`)
+          throw new Error(t('fo.err.relayList', { n, reason: e instanceof Error ? e.message : String(e) }))
         }
         const relay = relaylib.findRelay(memo.relays, host)
-        if (!relay || relay.active === false) throw new Error(`${label}: Server ${host} ist unbekannt oder offline.`)
+        if (!relay || relay.active === false) throw new Error(t('fo.err.relayOffline', { n, host }))
         let addresses = []
         try {
           addresses = (await browser.dns.resolve(relay.socksName, ['disable_trr', 'bypass_cache'])).addresses || []
         } catch {
-          throw new Error(`${label}: ${host} konnte nicht aufgelöst werden. ${DNS_HINT}`)
+          throw new Error(t('fo.err.resolve', { n, host, hint: t('fo.dnsHint') }))
         }
         const ip = addresses.find((/** @type {string} */ a) => relaylib.isTunnelAddress(a))
-        if (!ip) throw new Error(`${label}: ${host} konnte nicht aufgelöst werden. ${DNS_HINT}`)
+        if (!ip) throw new Error(t('fo.err.resolve', { n, host, hint: t('fo.dnsHint') }))
         entry = { ip, port: relay.socksPort, host: relay.host, socksHost: relay.socksHost, city: relay.city, country: relay.country, cc: relay.cc }
       }
     } else if (typeof input.socksHost === 'string') {
       const socksHost = input.socksHost.trim().toLowerCase().replace(/\.relays\.mullvad\.net$/, '')
       const ip = typeof input.ip === 'string' ? input.ip.trim() : ''
       const port = input.port === undefined || input.port === '' ? 1080 : Number(input.port)
-      if (!/^[a-z0-9-]{3,63}$/.test(socksHost)) throw new Error(`${label}: „${input.socksHost}“ ist kein gültiger SOCKS-Name.`)
-      if (!relaylib.isTunnelAddress(ip)) throw new Error(`${label}: ${ip || 'Keine IP-Adresse'} ist keine Mullvad-Tunneladresse (10.64.0.0–10.127.255.255).`)
-      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${label}: Ungültiger Port.`)
+      if (!/^[a-z0-9-]{3,63}$/.test(socksHost)) throw new Error(t('fo.err.socksName', { n, name: input.socksHost }))
+      if (!relaylib.isTunnelAddress(ip)) throw new Error(t('fo.err.tunnelIp', { n, ip: ip || t('fo.noIp') }))
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(t('fo.err.port', { n }))
       let relay
       try {
         relay = (await refreshRelays(false)).relays.find((/** @type {any} */ r) => r.socksHost === socksHost)
-        if (!relay) throw new Error(`${label}: Der Server ${socksHost} steht nicht in der Mullvad-Serverliste.`)
+        if (!relay) throw Object.assign(new Error(t('fo.err.notListed', { n, host: socksHost })), { forkReport: true })
       } catch (e) {
-        if (e instanceof Error && e.message.startsWith(label)) throw e
+        if (e instanceof Error && /** @type {any} */ (e).forkReport === true) throw e
         relay = undefined // list unavailable: fall back
       }
       entry = relay
         ? { ip, port, host: relay.host, socksHost, city: relay.city, country: relay.country, cc: relay.cc }
         : { ip, port, host: socksHost.replace('-socks5', ''), socksHost, city: '', country: '', cc: '' }
     } else {
-      throw new Error(`${label}: ungültige Angabe.`)
+      throw new Error(t('fo.err.invalid', { n }))
     }
     entry = forklib.cleanEntry(entry)
-    if (!relaylib.isTunnelAddress(entry.ip)) throw new Error(`${label}: ${entry.ip} ist keine Mullvad-Tunneladresse (10.64.0.0–10.127.255.255).`)
-    if (!valid(entry)) throw new Error(`${label}: Dieser Proxy ist nicht zulässig.`)
+    if (!relaylib.isTunnelAddress(entry.ip)) throw new Error(t('fo.err.tunnelIp', { n, ip: entry.ip }))
+    if (!valid(entry)) throw new Error(t('fo.err.notAllowed', { n }))
     return entry
   }
 
@@ -234,23 +233,23 @@
   fork.handle('failoverSet', async (/** @type {any} */ args) => {
     needOn()
     const id = args.cookieStoreId
-    if (!assignable(id)) throw new Error('Unbekannter Container.')
+    if (!assignable(id)) throw new Error(t('fo.err.unknownContainer'))
     const inputs = args.entries
     if (!Array.isArray(inputs) || inputs.length < 1 || inputs.length > forklib.CHAIN_MAX) {
-      throw new Error(`Die Liste braucht 1 bis ${forklib.CHAIN_MAX} Einträge.`)
+      throw new Error(t('fo.err.size', { max: forklib.CHAIN_MAX }))
     }
     const known = [...(Array.isArray(chains[id]) ? chains[id] : []), ...(own(state.containers, id) ? [state.containers[id]] : [])]
     /** @type {any[]} */
     const chain = []
     for (let i = 0; i < inputs.length; i++) {
       const entry = await resolveEntry(inputs[i], i + 1, known)
-      if (chain.some(e => forklib.sameExit(e, entry))) throw new Error(`Eintrag ${i + 1}: ${entry.host} steht schon in der Liste.`)
+      if (chain.some(e => forklib.sameExit(e, entry))) throw new Error(t('fo.err.duplicate', { n: i + 1, host: entry.host }))
       chain.push(entry)
     }
     await serialize(async () => {
       const { containers, stored } = await readStore()
       const clean = chain.map(forklib.cleanEntry)
-      if (!clean.every(valid)) throw new Error('Die Liste enthält einen unzulässigen Proxy.')
+      if (!clean.every(valid)) throw new Error(t('fo.err.listNotAllowed'))
       stored[id] = clean
       const cur = own(containers, id) ? containers[id] : undefined
       if (!cur || forklib.chainIndex(clean, cur) < 0) {
@@ -268,7 +267,7 @@
 
   fork.handle('failoverClear', async (/** @type {any} */ args) => {
     const id = args.cookieStoreId
-    if (!assignable(id)) throw new Error('Unbekannter Container.')
+    if (!assignable(id)) throw new Error(t('fo.err.unknownContainer'))
     await serialize(async () => {
       const { stored } = await readStore()
       delete stored[id]
@@ -282,7 +281,7 @@
   fork.handle('failoverFirst', async (/** @type {any} */ args) => {
     needOn()
     const id = args.cookieStoreId
-    if (!assignable(id)) throw new Error('Unbekannter Container.')
+    if (!assignable(id)) throw new Error(t('fo.err.unknownContainer'))
     if (await writeFirst(id)) forget(id)
     return {}
   })
@@ -292,16 +291,16 @@
   fork.handle('failoverNext', async (/** @type {any} */ args) => {
     needOn()
     const id = args.cookieStoreId
-    if (!assignable(id)) throw new Error('Unbekannter Container.')
+    if (!assignable(id)) throw new Error(t('fo.err.unknownContainer'))
     const chain = chains[id]
     const c = own(state.containers, id) ? state.containers[id] : undefined
-    if (!Array.isArray(chain) || chain.length < 2 || !c) throw new Error('Für diesen Container ist kein Ausweich-Proxy hinterlegt.')
+    if (!Array.isArray(chain) || chain.length < 2 || !c) throw new Error(t('fo.err.noBackup'))
     const current = forklib.chainIndex(chain, c)
     const r = forklib.manualNext(episodes.get(id) || forklib.newEpisode(), chain.length, current, Date.now())
-    if (r.switchTo === null) throw new Error('Der aktive Server steht nicht in der Liste der Ausweich-Proxys.')
+    if (r.switchTo === null) throw new Error(t('fo.err.notInList'))
     const from = chain[current]
     const to = chain[r.switchTo]
-    if (!await switchTo(id, r.switchTo, from, to)) throw new Error('Der Wechsel war nicht möglich: Die Zuweisung hat sich geändert.')
+    if (!await switchTo(id, r.switchTo, from, to)) throw new Error(t('fo.err.switchFailed'))
     unwake(id)
     episodes.set(id, r.ep)
     log(`[bulkhead+] ${id}: failover by the user ${from.host} -> ${to.host}`)
@@ -361,7 +360,7 @@
   fork.handle('failoverBest', (/** @type {any} */ args) => {
     needOn()
     const id = args.cookieStoreId
-    if (!assignable(id)) throw new Error('Unbekannter Container.')
+    if (!assignable(id)) throw new Error(t('fo.err.unknownContainer'))
     let p = bestRunning.get(id)
     if (!p) {
       p = best(id).finally(() => bestRunning.delete(id))

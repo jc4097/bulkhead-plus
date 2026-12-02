@@ -1,22 +1,23 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Bulkhead Plus – Ausweich-Proxys</title>
+<title data-t="fp.title">Bulkhead Plus – Failover proxies</title>
+<script src="i18n.js"></script>
 <link rel="stylesheet" href="../ui/base.css">
 <link rel="stylesheet" href="failover.css">
 </head>
 <body>
 <div class="page">
   <header>
-    <h1>Bulkhead Plus – Ausweich-Proxys</h1>
-    <div class="sub">Pro Container eine Liste von Mullvad-Servern, die bei einem Ausfall der Reihe nach übernehmen</div>
+    <h1 data-t="fp.title">Bulkhead Plus – Failover proxies</h1>
+    <div class="sub" data-t="fp.sub">A list of Mullvad servers per container that take over one after another when one fails</div>
   </header>
   <section class="card" id="intro">
-    <p>Die Reihenfolge zählt: Eintrag 1 ist der Hauptproxy, die weiteren kommen der Reihe nach dran.</p>
-    <p>Nach etwa 15 Sekunden Ausfall wechselt Bulkhead Plus automatisch, nur zwischen den gelisteten Mullvad-Servern und nie auf eine direkte Verbindung.</p>
-    <p>Jeder Wechsel ändert die Ausgangs-IP, du bekommst eine Benachrichtigung.</p>
-    <p>Läuft ein Ausweich-Proxy, bleibt der Container dort; zurück geht es im Popup mit „Zurück zum ersten“. Antwortet kein Eintrag der Liste, kehrt Bulkhead Plus zu Eintrag 1 zurück und versucht es nach einigen Minuten erneut.</p>
+    <p data-t="fp.intro1">The order matters: entry 1 is the main proxy, the others take over in turn.</p>
+    <p data-t="fp.intro2">After about 15 seconds of failure, Bulkhead Plus switches automatically, only between the listed Mullvad servers and never to a direct connection.</p>
+    <p data-t="fp.intro3">Every switch changes the exit IP; you get a notification.</p>
+    <p data-t="fp.intro4">While a failover proxy is running, the container stays there; go back in the popup with “Back to the first”. If no entry in the list answers, Bulkhead Plus returns to entry 1 and tries again after a few minutes.</p>
   </section>
   <div id="disabled" class="banner danger" hidden></div>
   <div id="cards"></div>

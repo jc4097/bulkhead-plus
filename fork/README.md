@@ -29,7 +29,7 @@ reachability check can make upstream run one extra probe for "no container"
 
 ## Background scripts, in load order
 
-`decide.js, relays.js, ui/fmt.js, fork/logic.js, background.js, fork/overlay.js, fork/bypass.js, fork/failover.js`
+`decide.js, relays.js, ui/fmt.js, fork/i18n.js, fork/logic.js, background.js, fork/overlay.js, fork/bypass.js, fork/failover.js`
 
 All are classic scripts in one page, so upstream's top-level names are visible
 to the fork by bare identifier: `state` (`state.ready`, `state.containers[id]`
@@ -53,7 +53,7 @@ any of them elsewhere.
 - `fork.ok` / `fork.missing`: self-test result. If `!fork.ok`, fork modules must do nothing.
 - `fork.onHealth((id, health, prev) => …)`: called after every upstream `markHealth`.
 - `fork.decorateBadge(tab => …)`: called after upstream's `badgeTab`.
-- `fork.handle(cmd, async (args, caller) => result)`: register an RPC command. Throw an `Error` with a German message to report failure. `caller.alive()` is false once the asking page has closed.
+- `fork.handle(cmd, async (args, caller) => result)`: register an RPC command. Throw an `Error` with a message from `forki18n.t(...)` to report failure. `caller.alive()` is false once the asking page has closed.
 - `fork.features` / `fork.onFeatures(fn)`: the two switches, and a callback when they change.
 - `fork.checks`, `fork.withCheck(id, entry, async token => …)`, `fork.ALT_CHECK_URL`: reachability checks. A request carrying the token is routed through `entry` only and blocked anywhere else.
 - `fork.extendSnapshot(() => ({ key: … }))`: add keys to the `state` RPC result.
@@ -104,7 +104,36 @@ socksHost, socksPort, cc, country, city, active }], ts }`.
 
 ## UI
 
-German. Reuse upstream's `ui/base.css` classes (`row`, `sub`, `banner`,
+Reuse upstream's `ui/base.css` classes (`row`, `sub`, `banner`,
 `banner danger`, `card`, `pill`, `grow`, `mono`, `primary` on buttons).
-No `innerHTML`, no inline scripts or handlers (CSP `script-src 'self'`), no
-remote resources.
+Build DOM with `textContent` and `setAttribute` only, no HTML strings, no
+inline scripts or handlers (CSP `script-src 'self'`), no remote resources.
+
+## Language (fork/i18n.js)
+
+Storage key `forkLang`: `'auto' | 'de' | 'en'` (`auto`: German if
+`browser.i18n.getUILanguage()` starts with `de`, else English). The selector
+is in the fork's block on the options page. Changes apply live: pages listen
+to `storage.onChanged`, the background uses the new language for the next
+notification, badge title or error.
+
+`fork/i18n.js` is loaded first, in the background page (manifest) and in
+`<head>` of popup, options and blocked page (`tools/apply-fork.mjs`), and in
+`fork/failover.html`. It provides `forki18n`:
+
+- `forki18n.t(key, vars)`: the fork's own strings. Every text lives in
+  `DICT.en` and `DICT.de` (same `{placeholders}`, tested). Never write a
+  user-visible string directly into a fork script. Unknown key: English,
+  then the key itself. Static markup in fork pages uses `data-t="key"`.
+- `forki18n.onChange(fn)`: redraw what the script drew itself.
+- A translator for upstream's English UI: an exact map (`UPSTREAM`) plus
+  anchored regex `PATTERNS` for strings with variables. In pages a
+  `MutationObserver` rewrites text nodes and `title`, `placeholder`,
+  `aria-label` (and `value` of button inputs), remembering the original per
+  node so English is restored without a reload. In the background it wraps
+  `notifications.create` and `browserAction.setTitle`. Only a node whose
+  whole text matches is touched, variables are copied unchanged, `#url`,
+  `.urlcell` and `[data-i18n-skip]` are never touched, `#container` only for
+  the two built-in names. An upstream string without an entry stays English.
+  After an upstream sync, new strings in `upstream/` show up English until
+  they are added to `UPSTREAM` / `PATTERNS`.
